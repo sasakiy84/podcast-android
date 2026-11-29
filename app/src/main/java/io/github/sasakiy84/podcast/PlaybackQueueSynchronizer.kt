@@ -97,7 +97,7 @@ private fun synchronizeQueueContents(
         val index = desired.indexOf(current).takeIf { it >= 0 } ?: 0
         val start =
             if (desired.getOrNull(index) == current) position
-            else desired.getOrNull(index)?.let { library.progress[it]?.positionMs } ?: 0
+            else desired.getOrNull(index)?.let { repository.store.progress(it).positionMs } ?: 0
         player.setMediaItems(
             desired.mapNotNull { id ->
                 library.episodes.firstOrNull { it.id == id }?.mediaItem(repository)
@@ -137,7 +137,7 @@ private fun startRemainingQueue(
         0,
         playbackStart(
             first,
-            library.progress[first.id] ?: ListeningProgress(),
+            repository.store.progress(first.id),
             repository.settings.options(first.feedUrl),
         ),
     )

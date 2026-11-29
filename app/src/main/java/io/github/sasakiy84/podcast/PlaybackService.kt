@@ -61,7 +61,7 @@ class PlaybackService : MediaSessionService() {
             setHandleAudioBecomingNoisy(true)
             setWakeMode(C.WAKE_MODE_LOCAL)
         }
-        skipController = PlaybackSkipController(player, repository.settings)
+        skipController = PlaybackSkipController(player, repository.settings, repository.store::progress)
         speedController = PlaybackSpeedController(player, repository.settings)
         val activity = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         session = MediaSession.Builder(this, player).setSessionActivity(activity).build()
@@ -145,6 +145,7 @@ class PlaybackService : MediaSessionService() {
                     finishSkippedEpisode(
                         player,
                         continueQueue = repository.preferences.contains("active_queue"),
+                        progressFor = repository.store::progress,
                     ) { id, duration ->
                         repository.updateProgress(id, ListeningProgress(duration, duration, true), listened = true, finished = true)
                     }

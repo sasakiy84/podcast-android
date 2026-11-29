@@ -95,9 +95,15 @@ class EpisodeFeaturesTest {
             "getCurrentMediaItem" -> items[index]
             "getDuration" -> 600_000L
             "hasNextMediaItem" -> index < 2
+            "getNextMediaItemIndex" -> index + 1
+            "getMediaItemAt" -> items[args!!.single() as Int]
             "seekToNextMediaItem" -> { index++; null }
             "pause" -> { playWhenReady = false; null }
-            "seekTo" -> { position = args!!.last() as Long; null }
+            "seekTo" -> {
+                if (args!!.size == 2) index = args.first() as Int
+                position = args.last() as Long
+                null
+            }
             else -> null
         } } as Player
         finishSkippedEpisode(fake) { id, duration ->
@@ -105,7 +111,11 @@ class EpisodeFeaturesTest {
             assertEquals("1", fake.currentMediaItem!!.mediaId)
         }
         assertEquals(1, index)
-        index = 2
+        finishSkippedEpisode(fake, progressFor = { ListeningProgress(42_000) }) { id, _ ->
+            assertEquals("1", id)
+            assertEquals("2", fake.currentMediaItem!!.mediaId)
+            assertEquals(42_000L, position)
+        }
         finishSkippedEpisode(fake, continueQueue = true) { id, _ ->
             assertEquals("2", id)
             assertEquals(600_000L, position)
@@ -147,6 +157,7 @@ class EpisodeFeaturesTest {
         var position = 250L
         var duration = 600_000L
         var playing = true
+        var saved = ListeningProgress()
         val fake = Proxy.newProxyInstance(Player::class.java.classLoader, arrayOf(Player::class.java)) { _, method, args -> when (method.name) {
             "getCurrentMediaItem" -> current
             "getDuration" -> duration
@@ -156,9 +167,17 @@ class EpisodeFeaturesTest {
             "seekTo" -> { position = args!!.last() as Long; null }
             else -> null
         } } as Player
-        val policy = PlaybackSkipController(fake, settings)
+        val policy = PlaybackSkipController(fake, settings) { id ->
+            assertEquals(current.mediaId, id)
+            saved
+        }
         policy.onMediaItemTransition(current, Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
         assertEquals(60_000L, position)
+        saved = ListeningProgress(35_000)
+        position = 250L
+        policy.onMediaItemTransition(current, Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
+        assertEquals(35_000L, position)
+        saved = ListeningProgress()
         position = 12_000
         policy.onPlaybackStateChanged(Player.STATE_READY)
         assertEquals(12_000L, position)

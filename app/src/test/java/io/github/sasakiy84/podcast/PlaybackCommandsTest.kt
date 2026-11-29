@@ -174,7 +174,7 @@ class PlaybackCommandsTest {
         repository.store.addToQueue("other", fourth.id)
         repository.store.addToQueue("default", second.id)
         repository.settings.setOptions(show.feedUrl, PodcastOptions(skipStartSeconds = 45))
-        repository.updateProgress(second.id, ListeningProgress(90_000, second.durationMs))
+        repository.updateProgress(second.id, ListeningProgress(80_000, second.durationMs))
         repository.load()
         commands.playQueue(player, "news", null)
         suspend fun finish(episode: Episode) {
@@ -183,6 +183,8 @@ class PlaybackCommandsTest {
                 ListeningProgress(episode.durationMs, episode.durationMs, true),
                 finished = true,
             )
+            if (episode.id == first.id)
+                repository.savePlaybackPosition(second.id, 90_000, second.durationMs)
             synchronizePlaybackQueue(player, repository, repository.library.value)
         }
         finish(first)
