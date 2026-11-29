@@ -51,6 +51,7 @@ class LibraryFeatureUiTest {
 
     private fun withModel(
         episodes: List<Episode>,
+        prepare: (PodcastStore) -> Unit = {},
         block: (PodcastsViewModel, PodcastRepository) -> Unit,
     ): Unit {
         val app = RuntimeEnvironment.getApplication() as PodcastApplication
@@ -62,6 +63,7 @@ class LibraryFeatureUiTest {
         app.getSharedPreferences("playback", 0).edit().clear().commit()
         val repo = app.repository
         repo.store.saveFeed(PodcastFeed(show, episodes))
+        prepare(repo.store)
         repo.store.saveQueue("a", "ニュース")
         repo.store.saveQueue("b", "技術")
         episodes.takeLast(3).forEach { repo.store.addToQueue("a", it.id) }
@@ -301,6 +303,83 @@ class LibraryFeatureUiTest {
                 events.filterIsInstance<PodcastAction.ClearFeedAndDownloads>())
             compose.onNodeWithText("エピソード3").assertIsDisplayed()
         }
+
+    @Test
+    fun feedFiltersCombineAndCanBeClearedFromAnEmptyResult(): Unit {
+        val episodes = (1..6).map(::episode)
+        val ui = mutableStateOf(
+            PodcastUiState(
+                library = Library(
+                    podcasts = listOf(show),
+                    episodes = episodes,
+                    progress = mapOf(
+                        "1" to ListeningProgress(completed = true),
+                        "2" to ListeningProgress(positionMs = 60_000),
+                    ),
+                    downloads = mapOf(
+                        "1" to EpisodeDownload(1, DownloadStatus.Complete),
+                        "2" to EpisodeDownload(2, DownloadStatus.Complete),
+                        "3" to EpisodeDownload(3, DownloadStatus.Running),
+                        "4" to EpisodeDownload(4, DownloadStatus.Waiting),
+                        "5" to EpisodeDownload(5, DownloadStatus.Failed),
+                    ),
+                    favorites = setOf("1", "2", "3", "4", "5", "6"),
+                ),
+            ),
+        )
+        compose.setContent { PodcastApp(ui.value) }
+        compose.onNodeWithContentDescription(show.title).performClick()
+        compose.onNodeWithTag("podcast-episodes-list").performScrollToKey("podcast-episode-filters")
+        fun filter(label: String): SemanticsNodeInteraction =
+            compose.onNode(hasText(label) and hasAnyAncestor(hasTestTag("podcast-episode-filters")))
+        val saved = filter("保存済み")
+        val played = filter("再生済み")
+        val favorites = filter("お気に入り")
+        saved.assertIsDisplayed().assertIsNotSelected().performClick().assertIsSelected()
+        compose.onNodeWithText("エピソード2").assertIsDisplayed()
+        (3..6).forEach { compose.onNodeWithText("エピソード$it").assertDoesNotExist() }
+        played.assertIsDisplayed().performClick().assertIsSelected()
+        favorites.assertIsDisplayed().performClick().assertIsSelected()
+        compose.onNodeWithText("エピソード1").assertIsDisplayed()
+        compose.onNodeWithText("エピソード2").assertDoesNotExist()
+        screenshot("feed-filters-selected")
+
+        compose.runOnIdle {
+            ui.value = ui.value.copy(library = ui.value.library.copy(favorites = setOf("2")))
+        }
+        compose.onNodeWithText("条件に合うエピソードはありません。").assertIsDisplayed()
+        screenshot("feed-filters-empty")
+        compose.onNodeWithContentDescription("絞り込みを解除").performClick()
+        compose.onNodeWithContentDescription("絞り込みを解除").assertDoesNotExist()
+        saved.assertIsNotSelected()
+        played.assertIsNotSelected()
+        favorites.assertIsNotSelected()
+        compose.onNodeWithText("エピソード2").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "ja-w320dp-h780dp")
+    fun playedFeedFilterFindsAnEpisodeOutsideTheLoadedArchive(): Unit {
+        RuntimeEnvironment.setFontScale(1.5f)
+        withModel((1..1001).map(::episode), prepare = {
+            it.saveProgress("1", ListeningProgress(completed = true))
+        }) { model, _ ->
+            assertFalse(model.state.value.library.episodes.any { it.id == "1" })
+            compose.onNodeWithContentDescription(show.title).performClick()
+            awaitState { model.state.value.podcastPages[PodcastEpisodeQuery(show.feedUrl)] != null }
+            compose.onNodeWithTag("podcast-episodes-list").performScrollToIndex(30)
+            compose.onNodeWithText("保存済み").assertIsDisplayed()
+            compose.onNodeWithText("お気に入り").assertIsDisplayed()
+            compose.onNodeWithText("再生済み").performClick()
+            val query = PodcastEpisodeQuery(show.feedUrl, playedOnly = true)
+            awaitState { model.state.value.podcastPages[query]?.total == 1 }
+            screenshot("feed-filters-large-text")
+            compose.onNodeWithContentDescription("エピソード詳細: エピソード1").assertIsDisplayed().performClick()
+            compose.onNodeWithText("未再生に戻す").performClick()
+            awaitState { model.state.value.podcastPages[query]?.total == 0 }
+            compose.onNodeWithText("条件に合うエピソードはありません。").assertIsDisplayed()
+        }
+    }
 
     @Test
     fun managementShowsStorageFailuresAndWifiWaitAndRetriesTheSelectedFeed(): Unit {

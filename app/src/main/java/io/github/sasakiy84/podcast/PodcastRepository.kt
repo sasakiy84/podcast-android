@@ -467,8 +467,10 @@ class PodcastRepository(
             }
         }
 
-    suspend fun podcastEpisodes(feed: String, limit: Int): PodcastEpisodePage =
-        withContext(Dispatchers.IO) { mutex.withLock { store.podcastEpisodes(feed, limit) } }
+    suspend fun podcastEpisodes(query: PodcastEpisodeQuery, limit: Int): PodcastEpisodePage =
+        withContext(Dispatchers.IO) {
+            mutex.withLock { store.podcastEpisodes(query.feedUrl, limit, query.playedOnly) }
+        }
 
     suspend fun episodeDescription(id: String): String =
         withContext(Dispatchers.IO) { mutex.withLock { store.episode(id)?.description.orEmpty() } }

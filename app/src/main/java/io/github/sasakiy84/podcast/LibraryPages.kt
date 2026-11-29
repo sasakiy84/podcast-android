@@ -2,6 +2,8 @@
 
 package io.github.sasakiy84.podcast
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -24,9 +26,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -78,6 +82,9 @@ internal fun PodcastLibrary(
     }
 }
 
+private const val PODCAST_EPISODE_FILTERS_KEY = "podcast-episode-filters"
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun PodcastDetails(
     podcast: Podcast,
@@ -86,8 +93,34 @@ internal fun PodcastDetails(
     queue: (Episode) -> Unit,
     details: (Episode) -> Unit,
 ): Unit {
-    val page = state.podcastPages[podcast.feedUrl]
-    val episodes = page?.episodes ?: state.library.episodes.filter { it.feedUrl == podcast.feedUrl }
+    val library = state.library
+    var savedOnly by rememberSaveable(podcast.feedUrl) { mutableStateOf(false) }
+    var playedOnly by rememberSaveable(podcast.feedUrl) { mutableStateOf(false) }
+    var favoritesOnly by rememberSaveable(podcast.feedUrl) { mutableStateOf(false) }
+    val hasFilters = savedOnly || playedOnly || favoritesOnly
+    // The library already includes every saved or favorited episode, even outside the first page.
+    val useLibrary = savedOnly || favoritesOnly
+    val query = if (useLibrary) null else PodcastEpisodeQuery(podcast.feedUrl, playedOnly)
+    val page = query?.let(state.podcastPages::get)
+    val libraryEpisodes = remember(podcast.feedUrl, library.episodes) {
+        library.episodes.filter { it.feedUrl == podcast.feedUrl }
+    }
+    val episodes = page?.episodes ?: if (query?.playedOnly == true) emptyList() else libraryEpisodes
+    val visibleEpisodes = remember(
+        episodes, savedOnly, playedOnly, favoritesOnly,
+        library.downloads.takeIf { savedOnly },
+        library.progress.takeIf { playedOnly },
+        library.favorites.takeIf { favoritesOnly },
+    ) {
+        if (hasFilters) episodes.filter {
+            (!savedOnly || library.downloads[it.id]?.status == DownloadStatus.Complete) &&
+                (!playedOnly || library.progress[it.id]?.completed == true) &&
+                (!favoritesOnly || it.id in library.favorites)
+        } else episodes
+    }
+    val completedIds = if (query?.playedOnly == true) remember(library.progress) {
+        library.progress.asSequence().filter { it.value.completed }.map { it.key }.toSet()
+    } else emptySet()
     val swipes = remember { EpisodeSwipeState() }
     val list = rememberLazyListState()
     var settingsMenu by remember { mutableStateOf(false) }
@@ -95,22 +128,26 @@ internal fun PodcastDetails(
     var sourceMenu by remember { mutableStateOf(false) }
     var speedMenu by remember { mutableStateOf(false) }
     var clearing by rememberSaveable(podcast.feedUrl) { mutableStateOf(false) }
-    val library = state.library
-    val canClear = remember(podcast.feedUrl, library.episodes, library.queues, library.downloads.keys) {
-        val feedEpisodeIds = library.episodes.asSequence()
-            .filter { it.feedUrl == podcast.feedUrl }.map { it.id }.toHashSet()
+    val canClear = remember(libraryEpisodes, library.queues, library.downloads.keys) {
+        val feedEpisodeIds = libraryEpisodes.mapTo(hashSetOf()) { it.id }
         library.downloads.keys.any { it in feedEpisodeIds } ||
             library.queues.any { queue -> queue.episodeIds.any { it in feedEpisodeIds } }
     }
+    val episodeCount = library.episodeCounts[podcast.feedUrl]
     LaunchedEffect(
-        podcast.feedUrl,
-        state.library.episodeCounts[podcast.feedUrl],
-        state.library.latestEpisodes[podcast.feedUrl],
+        query, episodeCount, library.latestEpisodes[podcast.feedUrl], completedIds,
     ) {
-        action(PodcastAction.LoadPodcast(podcast.feedUrl))
+        if (query != null) action(PodcastAction.LoadPodcast(query))
     }
     LaunchedEffect(list.isScrollInProgress) { if (list.isScrollInProgress) swipes.openId = null }
+    fun returnToFirstResult(): Unit {
+        swipes.openId = null
+        val header = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == PODCAST_EPISODE_FILTERS_KEY }
+        if (header != null && list.firstVisibleItemIndex > header.index)
+            list.requestScrollToItem(header.index)
+    }
     LazyColumn(
+        modifier = Modifier.testTag("podcast-episodes-list"),
         state = list,
         contentPadding = PaddingValues(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -118,7 +155,8 @@ internal fun PodcastDetails(
         item {
             PodcastHeader(
                 podcast,
-                state.library.episodeCounts[podcast.feedUrl] ?: page?.total ?: episodes.size,
+                episodeCount ?: state.podcastPages[PodcastEpisodeQuery(podcast.feedUrl)]?.total
+                    ?: libraryEpisodes.size,
             )
         }
         item {
@@ -150,16 +188,53 @@ internal fun PodcastDetails(
             }
         }
         item { TextButton(onClick = { automation = true }) { Text("キューへの自動追加") } }
-        item {
+        stickyHeader(key = PODCAST_EPISODE_FILTERS_KEY) {
+            Column(
+                Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)
+                    .testTag(PODCAST_EPISODE_FILTERS_KEY),
+            ) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "エピソード",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (hasFilters) TextButton(onClick = {
+                        returnToFirstResult()
+                        savedOnly = false
+                        playedOnly = false
+                        favoritesOnly = false
+                    }) {
+                        Text("解除", Modifier.clearAndSetSemantics { contentDescription = "絞り込みを解除" })
+                    }
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PodcastFilterChip("保存済み", savedOnly, AppIcons.DownloadDone) {
+                        returnToFirstResult()
+                        savedOnly = !savedOnly
+                    }
+                    PodcastFilterChip("再生済み", playedOnly, AppIcons.PlayCircleOutline) {
+                        returnToFirstResult()
+                        playedOnly = !playedOnly
+                    }
+                    PodcastFilterChip("お気に入り", favoritesOnly, AppIcons.StarBorder) {
+                        returnToFirstResult()
+                        favoritesOnly = !favoritesOnly
+                    }
+                }
+            }
+        }
+        if (visibleEpisodes.isEmpty()) item {
             Text(
-                "エピソード",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(top = 12.dp),
+                when {
+                    query?.playedOnly == true && page == null -> "エピソードを読み込み中…"
+                    hasFilters -> "条件に合うエピソードはありません。"
+                    else -> "公開されている音声エピソードはありません。"
+                },
             )
         }
-        if (episodes.isEmpty()) item { Text("公開されている音声エピソードはありません。") }
-        items(episodes, key = { it.id }) {
+        items(visibleEpisodes, key = { it.id }) {
             EpisodeCard(
                 it,
                 podcast,
@@ -171,10 +246,10 @@ internal fun PodcastDetails(
                 showPodcastTitle = false,
             )
         }
-        if (page != null && episodes.size < page.total)
+        if (query != null && page != null && page.episodes.size < page.total)
             item {
                 TextButton(
-                    onClick = { action(PodcastAction.LoadPodcast(podcast.feedUrl, true)) },
+                    onClick = { action(PodcastAction.LoadPodcast(query, more = true)) },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text("さらに表示")
@@ -203,6 +278,33 @@ internal fun PodcastDetails(
             action = action,
             dismiss = { speedMenu = false },
         )
+}
+
+@Composable
+private fun PodcastFilterChip(
+    label: String,
+    selected: Boolean,
+    icon: ImageVector,
+    onClick: () -> Unit,
+): Unit {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        selected = selected,
+        onClick = onClick,
+        shape = MaterialTheme.shapes.small,
+        color = if (selected) colors.secondaryContainer else colors.background,
+        contentColor = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant,
+        border = if (selected) null else BorderStroke(1.dp, colors.outline),
+    ) {
+        Row(
+            Modifier.heightIn(min = 32.dp).padding(horizontal = 8.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(if (selected) AppIcons.Check else icon, null, Modifier.size(16.dp))
+            Text(label, style = MaterialTheme.typography.labelLarge)
+        }
+    }
 }
 
 @Composable

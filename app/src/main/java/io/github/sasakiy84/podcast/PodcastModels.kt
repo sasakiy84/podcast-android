@@ -165,3 +165,5 @@ fun formatTime(milliseconds: Long): String {
 }
 
 data class PodcastEpisodePage(val episodes: List<Episode>, val total: Int)
+
+data class PodcastEpisodeQuery(val feedUrl: String, val playedOnly: Boolean = false)

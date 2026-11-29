@@ -295,10 +295,13 @@ class PodcastStore(context: Context, databaseName: String = "podcasts.db") :
     private val episodePreview =
         "id, feed, title, audio, substr(description, 1, 512) AS description, published, duration, artwork, chapters, chapters_url, website"
 
-    fun podcastEpisodes(feedUrl: String, limit: Int = 150): PodcastEpisodePage {
+    fun podcastEpisodes(feedUrl: String, limit: Int = 150, playedOnly: Boolean = false): PodcastEpisodePage {
+        val selection = if (playedOnly) {
+            "feed = ? AND EXISTS (SELECT 1 FROM progress p WHERE p.id = episodes.id AND p.completed = 1)"
+        } else "feed = ?"
         val total =
             readableDatabase
-                .rawQuery("SELECT COUNT(*) FROM episodes WHERE feed = ?", arrayOf(feedUrl))
+                .rawQuery("SELECT COUNT(*) FROM episodes WHERE $selection", arrayOf(feedUrl))
                 .use {
                     it.moveToFirst()
                     it.getInt(0)
@@ -306,7 +309,7 @@ class PodcastStore(context: Context, databaseName: String = "podcasts.db") :
         val episodes =
             readableDatabase
                 .rawQuery(
-                    "SELECT $episodePreview FROM episodes WHERE feed = ? ORDER BY published DESC, rowid DESC LIMIT ?",
+                    "SELECT $episodePreview FROM episodes WHERE $selection ORDER BY published DESC, rowid DESC LIMIT ?",
                     arrayOf(feedUrl, limit.toString()),
                 )
                 .use { c -> buildList { while (c.moveToNext()) add(c.episode()) } }

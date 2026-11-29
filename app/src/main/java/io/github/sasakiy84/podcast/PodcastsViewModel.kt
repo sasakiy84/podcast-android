@@ -12,6 +12,7 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
@@ -43,7 +44,7 @@ class PodcastsViewModel(application: Application) : AndroidViewModel(application
     private var managementJob: Job? = null
     private var searchJob: Job? = null
     private var previewJob: Job? = null
-    private val podcastLoads = mutableSetOf<String>()
+    private val podcastLoads = mutableMapOf<PodcastEpisodeQuery, Job>()
     private var searchGeneration: Long = 0
     private val preferenceListener =
         android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -393,7 +394,7 @@ class PodcastsViewModel(application: Application) : AndroidViewModel(application
             }
             is PodcastAction.Favorite ->
                 launchOperation { repository.setFavorite(action.episodeId, action.favorite) }
-            is PodcastAction.LoadPodcast -> loadPodcast(action.feedUrl, action.more)
+            is PodcastAction.LoadPodcast -> loadPodcast(action.query, action.more)
             is PodcastAction.LoadDescription ->
                 if (action.episodeId !in state.value.descriptions)
                     viewModelScope
@@ -724,22 +725,21 @@ class PodcastsViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private fun loadPodcast(feed: String, more: Boolean): Unit {
-        if (!podcastLoads.add(feed)) return
-        viewModelScope.launch {
-            try {
-                runOperation {
-                    val old = state.value.podcastPages[feed]
-                    val limit =
-                        if (more) (old?.episodes?.size ?: 0) + 150
-                        else maxOf(old?.episodes?.size ?: 0, 150)
-                    val page = repository.podcastEpisodes(feed, limit)
-                    mutableState.update { it.copy(podcastPages = it.podcastPages + (feed to page)) }
-                }
-            } finally {
-                podcastLoads.remove(feed)
+    private fun loadPodcast(query: PodcastEpisodeQuery, more: Boolean): Unit {
+        val pending = podcastLoads[query]
+        if (more && pending?.isActive == true) return
+        pending?.cancel()
+        val load = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            runOperation {
+                val loaded = state.value.podcastPages[query]?.episodes?.size ?: 0
+                val limit = if (more) loaded + 150 else maxOf(loaded, 150)
+                val page = repository.podcastEpisodes(query, limit)
+                mutableState.update { it.copy(podcastPages = it.podcastPages + (query to page)) }
             }
         }
+        podcastLoads[query] = load
+        load.invokeOnCompletion { podcastLoads.remove(query, load) }
+        load.start()
     }
 
     private fun updatePlayback(): Unit {

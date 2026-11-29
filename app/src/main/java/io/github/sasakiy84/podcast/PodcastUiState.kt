@@ -39,7 +39,7 @@ data class PodcastUiState(
     val chaptersLoading: Set<String> = emptySet(),
     val chapterErrors: Map<String, String> = emptyMap(),
     val podcastSpeeds: Map<String, Float> = emptyMap(),
-    val podcastPages: Map<String, PodcastEpisodePage> = emptyMap(),
+    val podcastPages: Map<PodcastEpisodeQuery, PodcastEpisodePage> = emptyMap(),
     val descriptions: Map<String, String> = emptyMap(),
     val busyFeeds: Set<String> = emptySet(),
     val message: String? = null,
@@ -153,7 +153,7 @@ sealed interface PodcastAction {
 
     data class Favorite(val episodeId: String, val favorite: Boolean) : PodcastAction
 
-    data class LoadPodcast(val feedUrl: String, val more: Boolean = false) : PodcastAction
+    data class LoadPodcast(val query: PodcastEpisodeQuery, val more: Boolean = false) : PodcastAction
 
     data class LoadDescription(val episodeId: String) : PodcastAction
 
