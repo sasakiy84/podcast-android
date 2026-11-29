@@ -46,7 +46,7 @@ class LibraryFeatureUiTest {
         )
         compose.setContent { PodcastTheme { EpisodeCard(item, show, state, {}, {}) } }
 
-        compose.onNodeWithText("残り${formatDuration(480_000)}").assertIsDisplayed()
+        compose.onNodeWithText("残り8分").assertIsDisplayed()
     }
 
     private fun withModel(
@@ -109,7 +109,7 @@ class LibraryFeatureUiTest {
         withModel(all) { model, _ ->
             assertFalse(model.state.value.library.episodes.any { it.id == "1" })
             compose.onNodeWithContentDescription("タブ: エピソード").performClick()
-        compose.onNodeWithText("すべて").performScrollTo().performClick()
+            compose.onNodeWithText("すべて").performScrollTo().performClick()
             compose.onNodeWithTag("episodes-list").performScrollToIndex(19)
             compose.onNodeWithContentDescription("エピソードを検索").performClick()
             compose.onNodeWithText("タイトル・説明を検索").performTextInput("探索")
@@ -231,8 +231,6 @@ class LibraryFeatureUiTest {
             compose.activity.getSystemService(android.content.ClipboardManager::class.java)
         assertEquals(text, clipboard.primaryClip!!.getItemAt(0).text.toString())
         compose.onNodeWithContentDescription("エピソードを共有").performClick()
-        compose.backGesture(cancel = true)
-        compose.onNodeWithText("共有・コピー").assertIsDisplayed()
         compose.backGesture()
         compose.onNodeWithContentDescription("プレーヤーを閉じる").assertIsDisplayed()
         compose.runOnIdle {
@@ -306,7 +304,7 @@ class LibraryFeatureUiTest {
 
     @Test
     fun feedFiltersCombineAndCanBeClearedFromAnEmptyResult(): Unit {
-        val episodes = (1..6).map(::episode)
+        val episodes = (1..4).map(::episode)
         val ui = mutableStateOf(
             PodcastUiState(
                 library = Library(
@@ -319,11 +317,9 @@ class LibraryFeatureUiTest {
                     downloads = mapOf(
                         "1" to EpisodeDownload(1, DownloadStatus.Complete),
                         "2" to EpisodeDownload(2, DownloadStatus.Complete),
-                        "3" to EpisodeDownload(3, DownloadStatus.Running),
-                        "4" to EpisodeDownload(4, DownloadStatus.Waiting),
-                        "5" to EpisodeDownload(5, DownloadStatus.Failed),
+                        "3" to EpisodeDownload(3, DownloadStatus.Waiting),
                     ),
-                    favorites = setOf("1", "2", "3", "4", "5", "6"),
+                    favorites = episodes.map { it.id }.toSet(),
                 ),
             ),
         )
@@ -337,7 +333,7 @@ class LibraryFeatureUiTest {
         val favorites = filter("お気に入り")
         saved.assertIsDisplayed().assertIsNotSelected().performClick().assertIsSelected()
         compose.onNodeWithText("エピソード2").assertIsDisplayed()
-        (3..6).forEach { compose.onNodeWithText("エピソード$it").assertDoesNotExist() }
+        (3..4).forEach { compose.onNodeWithText("エピソード$it").assertDoesNotExist() }
         played.assertIsDisplayed().performClick().assertIsSelected()
         favorites.assertIsDisplayed().performClick().assertIsSelected()
         compose.onNodeWithText("エピソード1").assertIsDisplayed()
@@ -430,6 +426,7 @@ class LibraryFeatureUiTest {
     }
 
     private fun screenshot(name: String): Unit {
+        if (!captureReviewImages) return
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(500)
         compose.waitForIdle()

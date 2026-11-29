@@ -42,6 +42,7 @@ class LibraryUndoTest {
             val history = store.library().historyIds
             val undo = requireNotNull(store.markPlayedWithUndo("2", true))
             assertTrue(store.queues().none { "2" in it.episodeIds })
+            assertFalse("2" in store.automaticDownloadIds())
             store.addToQueue("a", "4")
             assertTrue(store.undo(undo))
             assertEquals(listOf("1", "2", "3", "4"), store.queueEpisodeIds("a"))

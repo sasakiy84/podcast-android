@@ -22,7 +22,7 @@ source /workspace/.android-dev/env.sh
 
 ## 画面撮影
 
-通常の回帰テストに加え、明暗の全画面カタログを生成する場合は次を使う。
+通常の回帰テストに加え、明暗の全画面カタログや操作確認用のPNGを生成する場合は次を使う。
 
 ```sh
 ./gradlew testDebugUnitTest -PcaptureScreenshots=true
@@ -55,4 +55,4 @@ source /workspace/.android-dev/env.sh
 
 移行用の `app/src/test/resources/migrations` は公開済みschema 1〜4の固定SQL。本番のスキーマ変更に合わせて書き換えない。ユーザーのOPML・RSSや署名情報はコード・fixture・ログへ含めない。
 
-過去の判断と測定値は [v0.8.0のテスト監査](test-audit.md)、戻る経路の一覧は [戻る操作の監査](back-navigation-audit.md)、検索などの仕様は [library-operations.md](library-operations.md) を参照する。
+削除・統合したテストは [v0.11.0のテスト監査](test-audit-v0.11.md) と [v0.8.0のテスト監査](test-audit.md) に記録した。戻る経路は [戻る操作の監査](back-navigation-audit.md)、検索などの仕様は [library-operations.md](library-operations.md) を参照する。

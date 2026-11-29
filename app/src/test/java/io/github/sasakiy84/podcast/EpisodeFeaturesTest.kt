@@ -24,7 +24,6 @@ class EpisodeFeaturesTest {
         assertEquals(listOf(0L, 222_500L), parsed.chapters.map { it.startMs })
         assertEquals("https://example.org/notes", parsed.chapters[1].url)
         assertEquals("https://example.org/chapters.json", parsed.chaptersUrl)
-        assertEquals(parsed.chapters, EpisodeChapters.decode(EpisodeChapters.encode(parsed.chapters)))
         assertEquals(listOf(EpisodeChapter(1250, "One")), EpisodeChapters.decode("""{"chapters":[{"startTime":1.25,"title":"One"},{"startTime":-1},{"title":"bad"}]}"""))
     }
 
@@ -36,7 +35,6 @@ class EpisodeFeaturesTest {
         assertTrue(text.contains("• ノート (https://example.org/notes)"))
         assertFalse(text.contains("悪いコード"))
         assertFalse(text.contains("短い要約"))
-        assertEquals("a\nb", descriptionText("a\nb"))
         val nested = FeedParser.parse("<rss><channel><title>番組</title><item><description><p>一</p><p><a href='/notes'>二</a></p></description><enclosure url='/a.mp3'/></item></channel></rss>", feed).episodes.single().description
         assertTrue(nested.contains("一\n\n二 (https://example.org/notes)"))
     }
@@ -60,68 +58,27 @@ class EpisodeFeaturesTest {
         }
     }
 
-    @Test fun seekingRestoredIdleAndPausedPlayersPreparesWithoutStartingPlayback(): Unit {
+    @Test fun endSkipOnlyAdvancesOnceBeforeQueueCompletionIsPublished(): Unit = kotlinx.coroutines.runBlocking {
         val player = ExoPlayer.Builder(ApplicationProvider.getApplicationContext<Context>()).build()
         try {
-            player.setMediaItem(MediaItem.fromUri(episode.audioUrl))
-            assertEquals(Player.STATE_IDLE, player.playbackState)
-            seekPlayback(player, 123_000)
-            assertEquals(123_000L, player.currentPosition)
-            assertFalse(player.playWhenReady)
-            assertNotEquals(Player.STATE_IDLE, player.playbackState)
-            seekPlayback(player, 234_000)
-            assertEquals(234_000L, player.currentPosition)
-            assertFalse(player.playWhenReady)
-        } finally { player.release() }
-    }
-
-    @Test fun skipOptionsPersistIndependentlyAndDoNotOverwriteResumedPositions(): Unit {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val prefs = context.getSharedPreferences("options-test", Context.MODE_PRIVATE).apply { edit().clear().commit() }
-        val settings = PlaybackPreferences(prefs)
-        settings.setOptions(feed, PodcastOptions(true, 45, 60))
-        assertEquals(PodcastOptions(true, 45, 60), PlaybackPreferences(prefs).options(feed))
-        assertEquals(PodcastOptions(), settings.options("other"))
-        assertEquals(45_000L, playbackStart(episode, ListeningProgress(), settings.options(feed)))
-        assertEquals(90_000L, playbackStart(episode, ListeningProgress(90_000), settings.options(feed)))
-        assertEquals(45_000L, playbackStart(episode, ListeningProgress(600_000, completed = true), settings.options(feed)))
-    }
-    @Test fun endSkipOnlyAdvancesOnceBeforeQueueCompletionIsPublished(): Unit = kotlinx.coroutines.runBlocking {
-        var index = 0
-        var playWhenReady = true
-        var position = 0L
-        val items = (0..2).map { MediaItem.Builder().setMediaId("$it").build() }
-        val fake = Proxy.newProxyInstance(Player::class.java.classLoader, arrayOf(Player::class.java)) { _, method, args -> when (method.name) {
-            "getCurrentMediaItem" -> items[index]
-            "getDuration" -> 600_000L
-            "hasNextMediaItem" -> index < 2
-            "getNextMediaItemIndex" -> index + 1
-            "getMediaItemAt" -> items[args!!.single() as Int]
-            "seekToNextMediaItem" -> { index++; null }
-            "pause" -> { playWhenReady = false; null }
-            "seekTo" -> {
-                if (args!!.size == 2) index = args.first() as Int
-                position = args.last() as Long
-                null
+            player.setMediaItems((0..2).map { MediaItem.Builder().setMediaId("$it").setUri(episode.audioUrl).build() })
+            player.play()
+            finishSkippedEpisode(player) { id, _ ->
+                assertEquals("0", id)
+                assertEquals("1", player.currentMediaItem?.mediaId)
             }
-            else -> null
-        } } as Player
-        finishSkippedEpisode(fake) { id, duration ->
-            assertEquals("0", id); assertEquals(600_000L, duration)
-            assertEquals("1", fake.currentMediaItem!!.mediaId)
+            finishSkippedEpisode(player, progressFor = { id ->
+                if (id == "2") ListeningProgress(42_000) else ListeningProgress()
+            }) { id, _ ->
+                assertEquals("1", id)
+                assertEquals("2", player.currentMediaItem?.mediaId)
+                assertEquals(42_000L, player.currentPosition)
+            }
+            finishSkippedEpisode(player, continueQueue = true) { _, _ -> assertTrue(player.playWhenReady) }
+            finishSkippedEpisode(player) { _, _ -> assertFalse(player.playWhenReady) }
+        } finally {
+            player.release()
         }
-        assertEquals(1, index)
-        finishSkippedEpisode(fake, progressFor = { ListeningProgress(42_000) }) { id, _ ->
-            assertEquals("1", id)
-            assertEquals("2", fake.currentMediaItem!!.mediaId)
-            assertEquals(42_000L, position)
-        }
-        finishSkippedEpisode(fake, continueQueue = true) { id, _ ->
-            assertEquals("2", id)
-            assertEquals(600_000L, position)
-            assertTrue(playWhenReady)
-        }
-        finishSkippedEpisode(fake) { _, _ -> assertFalse(playWhenReady) }
     }
 
     @Test fun notificationOnlySubscriptionSchedulesSyncAndDoesNotAlertInitialBackfill(): Unit = kotlinx.coroutines.runBlocking {
@@ -168,8 +125,7 @@ class EpisodeFeaturesTest {
             else -> null
         } } as Player
         val policy = PlaybackSkipController(fake, settings) { id ->
-            assertEquals(current.mediaId, id)
-            saved
+            if (id == current.mediaId) saved else ListeningProgress()
         }
         policy.onMediaItemTransition(current, Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
         assertEquals(60_000L, position)

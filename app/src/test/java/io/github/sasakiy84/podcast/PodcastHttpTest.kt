@@ -21,7 +21,7 @@ import org.robolectric.shadows.ShadowJobService
 @org.robolectric.annotation.Config(sdk = [36])
 class PodcastHttpTest {
     @Test
-    fun redirectsGzipAndDeclaredCharsetAreHandledTogether(): Unit {
+    fun compressedPageUsesTheDeclaredCharset(): Unit {
         val output = ByteArrayOutputStream()
         GZIPOutputStream(output).use {
             it.write(
@@ -31,7 +31,6 @@ class PodcastHttpTest {
         }
         fixture(
             listOf(
-                Response("302 Found", mapOf("Location" to "/rss")),
                 Response(
                     "200 OK",
                     mapOf(
@@ -43,7 +42,6 @@ class PodcastHttpTest {
             )
         ) { url ->
             val response = PodcastHttp().get("$url/start")
-            assertTrue(response.url.endsWith("/rss"))
             assertTrue(response.body.contains("Café"))
         }
     }
@@ -60,14 +58,14 @@ class PodcastHttpTest {
         val xml =
             "<rss><channel><title>大きな番組</title><link>/site</link><!--" +
                 "x".repeat(9 * 1024 * 1024) +
-                "--><item><title>回</title><enclosure url='/audio.mp3'/></item></channel></rss>"
+                "--><item><title>回</title><enclosure url='audio.mp3'/></item></channel></rss>"
         val bytes =
             ByteArrayOutputStream()
                 .apply { GZIPOutputStream(this).use { it.write(xml.toByteArray()) } }
                 .toByteArray()
         fixture(
             listOf(
-                Response("302 Found", mapOf("Location" to "/rss")),
+                Response("302 Found", mapOf("Location" to "/cdn/rss")),
                 Response(
                     "200 OK",
                     mapOf(
@@ -81,7 +79,7 @@ class PodcastHttpTest {
             val feed = PodcastHttp().fetchFeed("$url/start")
             assertEquals("$url/start", feed.podcast.feedUrl)
             assertEquals("$url/site", feed.podcast.website)
-            assertEquals("$url/audio.mp3", feed.episodes.single().audioUrl)
+            assertEquals("$url/cdn/audio.mp3", feed.episodes.single().audioUrl)
         }
     }
 

@@ -23,27 +23,23 @@ class PodcastDirectoryTest {
     }
 
     @Test
-    fun spotifyShowPageFindsCandidatesThatRequireConfirmation(): Unit {
+    fun spotifyShowAndEpisodeLinksSearchForTheSeriesTitle(): Unit {
         val directory = PodcastDirectory { url ->
             when {
                 url.startsWith("https://open.spotify.com/show/") -> WebResponse(url, """<html><head><meta property="og:title" content="Morning | Podcast on Spotify"/></head><body>Latest episode has a different title</body></html>""", "text/html")
+                url.startsWith("https://open.spotify.com/episode/") -> WebResponse(url, """
+                    <html><head><meta property="og:title" content="An unrelated episode title"/>
+                    <script type="application/ld+json">{"@type":"PodcastEpisode","partOfSeries":{"@type":"PodcastSeries","name":"Morning"}}</script></head></html>
+                    """.trimIndent(), "text/html")
                 url.contains("term=Morning") -> WebResponse(url, apple, "application/json")
                 else -> error("Unexpected public endpoint: $url")
             }
         }
-        val result = directory.resolve("https://open.spotify.com/show/abc123")
-        assertEquals("Morning", result.single().podcast.title)
-        assertTrue(result.single().source.contains("Spotify の番組候補"))
-    }
-
-    @Test
-    fun spotifyEpisodeMetadataResolvesItsParentSeries(): Unit {
-        val directory = PodcastDirectory { url ->
-            if (url.contains("itunes.apple.com")) WebResponse(url, apple, "application/json")
-            else WebResponse(url, """<html><head><meta property="og:title" content="An unrelated episode title"/>
-                <script type="application/ld+json">{"@type":"PodcastEpisode","partOfSeries":{"@type":"PodcastSeries","name":"Morning"}}</script></head></html>""", "text/html")
+        for (kind in listOf("show", "episode")) {
+            val candidate = directory.resolve("https://open.spotify.com/$kind/abc123").single()
+            assertEquals("https://example.org/feed", candidate.podcast.feedUrl)
+            assertTrue(candidate.source.contains("Spotify の番組候補"))
         }
-        assertEquals("Morning", directory.resolve("https://open.spotify.com/episode/abc123").single().podcast.title)
     }
 
     @Test
@@ -79,23 +75,22 @@ class PodcastDirectoryTest {
         assertEquals("RSS", directory.resolve("https://example.org/feed").single().source)
     }
 
-    @Test
-    fun temporaryRedirectDoesNotBecomeTheStoredSubscriptionAddress(): Unit {
-        val directory = PodcastDirectory { WebResponse("https://cdn.example.org/temporary/feed?token=temporary", rss, "application/rss+xml") }
-        val result = directory.fetchFeed("https://example.org/stable-feed")
-        assertEquals("https://example.org/stable-feed", result.podcast.feedUrl)
-        assertEquals("https://cdn.example.org/temporary/one.mp3", result.episodes.single().audioUrl)
-    }
-
     @Test(expected = PodcastException::class)
     fun unrecognizedHtmlPageDoesNotRegisterAnArbitraryPodcast(): Unit {
         PodcastDirectory { WebResponse(it, "<html><title>Not a feed</title></html>", "text/html") }.resolve("https://open.spotify.com.evil.example/page")
     }
 
-    @Test(expected = PodcastException::class)
+    @Test
     fun platformExclusiveWithoutPublicRssExplainsTheMissingFeed(): Unit {
-        PodcastDirectory { url -> if (url.contains("open.spotify.com")) WebResponse(url, "<html><title>Exclusive - Spotify</title></html>", "text/html") else WebResponse(url, """{"results":[]}""", "application/json") }
-            .resolve("https://open.spotify.com/show/exclusive")
+        val directory = PodcastDirectory { url ->
+            if (url.contains("open.spotify.com"))
+                WebResponse(url, "<html><title>Exclusive - Spotify</title></html>", "text/html")
+            else WebResponse(url, """{"results":[]}""", "application/json")
+        }
+        val failure = assertThrows(PodcastException::class.java) {
+            directory.resolve("https://open.spotify.com/show/exclusive")
+        }
+        assertTrue(failure.message.orEmpty().contains("公開 RSS"))
     }
     @Test
     fun appleDirectoryDiscardsEntriesWithoutPublicRssAndDeduplicates(): Unit {

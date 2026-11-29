@@ -65,10 +65,10 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
-            // The screen catalog produces review artifacts; it does not assert image equality.
-            if (!providers.gradleProperty("captureScreenshots").map(String::toBoolean).orElse(false).get()) {
-                it.exclude("**/ScreenCapture.class")
-            }
+            val captureScreenshots =
+                providers.gradleProperty("captureScreenshots").map(String::toBoolean).orElse(false).get()
+            if (!captureScreenshots) it.exclude("**/ScreenCapture.class")
+            it.systemProperty("podcast.captureScreenshots", captureScreenshots)
             it.maxHeapSize = providers.gradleProperty("testHeap").orElse("512m").get()
             // Android 16's shared-memory shadow needs this JDK module during local tests.
             it.jvmArgs("--add-exports=java.base/jdk.internal.access=ALL-UNNAMED")

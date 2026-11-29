@@ -311,6 +311,7 @@ class PlaybackCommandsTest {
         assertEquals(12_000L, observedPosition)
         assertEquals(12_000L, player.currentPosition)
         assertFalse(player.playWhenReady)
+        assertNotEquals(androidx.media3.common.Player.STATE_IDLE, player.playbackState)
 
         repository.updateProgress(second.id, ListeningProgress(600_000, 600_000, true))
         repository.preferences.edit().putString("active_queue", "news").commit()

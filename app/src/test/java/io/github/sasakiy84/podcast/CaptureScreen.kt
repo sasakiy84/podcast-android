@@ -8,6 +8,9 @@ import android.view.inspector.WindowInspector
 import androidx.activity.ComponentActivity
 import java.io.File
 
+internal val captureReviewImages: Boolean
+    get() = java.lang.Boolean.getBoolean("podcast.captureScreenshots")
+
 internal fun captureScreen(activity: ComponentActivity, target: File): Unit {
     val decor = activity.window.decorView
     val bitmap = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)

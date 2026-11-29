@@ -53,6 +53,9 @@ class SearchNavigationTest {
         compose.onNodeWithText("技術").assertIsDisplayed()
         compose.onNodeWithContentDescription("番組を開く: ${show.title}").assertIsDisplayed()
         compose.onNodeWithContentDescription("番組を開く: 番組1").assertDoesNotExist()
+        compose.onNodeWithContentDescription("タブ: ポッドキャスト").performClick()
+        compose.onNodeWithContentDescription("タブ: 検索").performClick()
+        compose.onNodeWithText("技術").assertIsDisplayed()
     }
 
     @Test
@@ -61,16 +64,17 @@ class SearchNavigationTest {
         val ui =
             mutableStateOf(
                 PodcastUiState(
-                    results = listOf(candidate),
+                    results = listOf(candidate.copy(source = "Spotify の番組候補 · Apple Podcasts")),
                     searched = true,
                     podcastPreview = preview,
                 )
             )
         compose.setContent { PodcastApp(ui.value, actions::add) }
         compose.onNodeWithContentDescription("タブ: 検索").performClick()
+        compose.onNodeWithText("番組名・配信者を確認して登録してください。").assertIsDisplayed()
         compose.onNodeWithText("登録する").performClick()
         assertEquals(
-            listOf(PodcastAction.Subscribe(candidate)),
+            listOf(PodcastAction.Subscribe(ui.value.results.single())),
             actions.filterIsInstance<PodcastAction.Subscribe>(),
         )
         compose.runOnIdle { ui.value = ui.value.copy(busyFeeds = setOf(show.feedUrl)) }

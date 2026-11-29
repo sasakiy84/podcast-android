@@ -20,24 +20,17 @@ class PodcastStoreTest {
     @After fun close(): Unit { store.close(); RuntimeEnvironment.getApplication().deleteDatabase("store-test.db") }
 
     @Test
-    fun refreshKeepsHistoryAndOldEpisodesMissingFromTheLatestFeed(): Unit {
-        store.saveFeed(PodcastFeed(podcast, listOf(episode, episode.copy(id = "old"))))
-        store.saveProgress(episode.id, ListeningProgress(123_000, 600_000))
-        store.saveFeed(PodcastFeed(podcast.copy(title = "新しい番組名"), listOf(episode.copy(title = "更新された回"))))
-        assertEquals(2, store.library().episodes.size)
-        assertEquals(123_000, store.progress(episode.id).positionMs)
-        assertEquals("更新された回", store.episode(episode.id)?.title)
-    }
-
-    @Test
-    fun unsubscribeRemovesOnlyThatShowsHistoryAndDownloads(): Unit {
+    fun unsubscribeRemovesOnlyThatShowsLocalData(): Unit {
         store.saveFeed(PodcastFeed(podcast, listOf(episode)))
         store.saveFeed(PodcastFeed(podcast.copy(feedUrl = "https://example.org/other"), listOf(episode.copy(id = "other", feedUrl = "https://example.org/other"))))
         store.saveProgress(episode.id, ListeningProgress(10))
         store.saveDownload(episode.id, 42)
+        store.setFavorite(episode.id, true)
+        store.setFavorite("other", true)
         store.unsubscribe(podcast.feedUrl)
         assertEquals(listOf("other"), store.library().episodes.map { it.id })
         assertFalse(store.library().progress.containsKey(episode.id))
         assertTrue(store.downloadIds().isEmpty())
+        assertEquals(setOf("other"), store.library().favorites)
     }
 }

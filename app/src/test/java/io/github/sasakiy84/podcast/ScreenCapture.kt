@@ -149,6 +149,16 @@ class ScreenCapture {
         screenshot("dark", "49-settings")
     }
 
+    @Test
+    @Config(qualifiers = "ja-w320dp-h640dp")
+    fun captureLibraryWithLargeText(): Unit {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.5f)
+        compose.setContent { PodcastApp(base) }
+        compose.runOnIdle {
+            captureScreen(compose.activity, File(directory.parentFile, "library-large-text.png"))
+        }
+    }
+
     private fun captureAll(theme: String): Unit {
         compose.setContent { PodcastApp(ui.value) }
         fun shot(name: String): Unit = screenshot(theme, name)

@@ -74,15 +74,6 @@ class PodcastUxTest {
         compose.onNodeWithContentDescription("番組00").assertDoesNotExist()
     }
 
-    @Test fun searchQuerySurvivesSwitchingTabs(): Unit {
-        compose.setContent { PodcastApp(state) }
-        compose.onNodeWithContentDescription("タブ: 検索").performClick()
-        compose.onNodeWithText("番組名・キーワード").performTextInput("テクノロジー")
-        compose.onNodeWithContentDescription("タブ: ポッドキャスト").performClick()
-        compose.onNodeWithContentDescription("タブ: 検索").performClick()
-        compose.onNodeWithText("テクノロジー").assertIsDisplayed()
-    }
-
     @Test fun favoriteFilterAndScopedSpeedAreAvailable(): Unit {
         val actions = mutableListOf<PodcastAction>()
         compose.setContent { PodcastApp(state.copy(library = state.library.copy(favorites = setOf(episode.id))), actions::add) }

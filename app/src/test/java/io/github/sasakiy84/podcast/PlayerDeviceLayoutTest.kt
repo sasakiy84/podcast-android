@@ -81,7 +81,7 @@ class PlayerDeviceLayoutTest {
             val view = compose.activity.window.decorView
             val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
             view.draw(Canvas(bitmap))
-            if (saveScreenshot) {
+            if (saveScreenshot && captureReviewImages) {
                 val file = File(System.getProperty("podcast.screenshotDir"), "device/$name.png")
                 file.parentFile!!.mkdirs()
                 file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -122,16 +122,17 @@ class PlayerDeviceLayoutTest {
     }
 
     @Test
+    @Config(qualifiers = "ja-w360dp-h780dp-night-xxhdpi")
     fun loadingThenRestoringPlayerAndClosingItDoesNotLeaveAWhitePanel(): Unit {
         compose.runOnUiThread { compose.activity.enableEdgeToEdge() }
         val ui = mutableStateOf(base.copy(playback = PlaybackUi()))
         compose.setContent { ThemedApp(ui.value) }
         insets()
         compose.runOnIdle { ui.value = base }
-        assertPaintedPlayer("loaded-xxhdpi")
+        assertPaintedPlayer("loaded-dark-xxhdpi")
         compose.onNodeWithContentDescription("プレーヤーを開く").performClick()
         compose.onNodeWithContentDescription("プレーヤーを閉じる").performClick()
-        assertPaintedPlayer("closed-xxhdpi")
+        assertPaintedPlayer("closed-dark-xxhdpi")
     }
 
     @Test
@@ -147,14 +148,4 @@ class PlayerDeviceLayoutTest {
         compose.mainClock.autoAdvance = true
     }
 
-    @Test
-    @Config(qualifiers = "ja-w360dp-h780dp-night-xxhdpi")
-    fun darkThemeAlsoPaintsTheCollapsedControls(): Unit {
-        compose.runOnUiThread { compose.activity.enableEdgeToEdge() }
-        compose.setContent {
-            ThemedApp(base.copy(playback = base.playback.copy(durationMs = 600_000)))
-        }
-        insets()
-        assertPaintedPlayer("dark-xxhdpi")
-    }
 }

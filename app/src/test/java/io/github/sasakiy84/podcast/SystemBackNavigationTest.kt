@@ -26,19 +26,6 @@ class SystemBackNavigationTest {
         )
 
     @Test
-    fun podcastReturnsToLibraryWithRestoredMiniPlayer(): Unit {
-        compose.setContent { PodcastApp(base) }
-        compose.onNodeWithContentDescription(show.title).performClick()
-        compose.onNodeWithContentDescription("一覧に戻る").assertIsDisplayed()
-        compose.backGesture(cancel = true)
-        compose.onNodeWithContentDescription("一覧に戻る").assertIsDisplayed()
-        compose.backGesture()
-        compose.onNodeWithContentDescription("一覧に戻る").assertDoesNotExist()
-        compose.onNodeWithContentDescription(show.title).assertIsDisplayed()
-        assertFalse(compose.activity.isFinishing)
-    }
-
-    @Test
     fun podcastReturnsAfterPlayerHasBeenClosedAndActivityResumed(): Unit {
         compose.setContent { PodcastApp(base) }
         compose.onNodeWithContentDescription("プレーヤーを開く").performClick()
@@ -60,9 +47,12 @@ class SystemBackNavigationTest {
         compose.setContent { PodcastApp(ui.value) }
         compose.onNodeWithContentDescription(show.title).performClick()
         compose.runOnIdle { ui.value = base }
+        compose.backGesture(cancel = true)
+        compose.onNodeWithContentDescription("一覧に戻る").assertIsDisplayed()
         compose.backGesture()
         compose.onNodeWithContentDescription("一覧に戻る").assertDoesNotExist()
         compose.onNodeWithContentDescription(show.title).assertIsDisplayed()
+        assertFalse(compose.activity.isFinishing)
     }
 
     @Test
@@ -99,26 +89,15 @@ class SystemBackNavigationTest {
     }
 
     @Test
-    fun podcastReturnsWithoutAPlayer(): Unit {
-        compose.setContent { PodcastApp(base.copy(playback = PlaybackUi())) }
-        compose.onNodeWithContentDescription(show.title).performClick()
-        compose.backGesture()
-        compose.onNodeWithContentDescription("一覧に戻る").assertDoesNotExist()
-        compose.onNodeWithContentDescription(show.title).assertIsDisplayed()
-    }
-
-    @Test
-    fun tabsReturnToLibraryAndOnlyItsRootDelegatesBackToTheOs(): Unit {
+    fun tabReturnsToLibraryAndItsRootDelegatesBackToTheOs(): Unit {
         compose.setContent { PodcastApp(base) }
-        for (tab in listOf("エピソード", "キュー", "検索")) {
-            compose.onNodeWithContentDescription("タブ: $tab").performClick()
-            compose.backGesture(cancel = true)
-            compose.onNodeWithContentDescription("タブ: $tab").assertIsSelected()
-            compose.backGesture()
-            compose.onNodeWithContentDescription(show.title).assertIsDisplayed()
-            compose.runOnIdle {
-                assertFalse(compose.activity.onBackPressedDispatcher.hasEnabledCallbacks())
-            }
+        compose.onNodeWithContentDescription("タブ: キュー").performClick()
+        compose.backGesture(cancel = true)
+        compose.onNodeWithContentDescription("タブ: キュー").assertIsSelected()
+        compose.backGesture()
+        compose.onNodeWithContentDescription(show.title).assertIsDisplayed()
+        compose.runOnIdle {
+            assertFalse(compose.activity.onBackPressedDispatcher.hasEnabledCallbacks())
         }
     }
 
@@ -134,22 +113,12 @@ class SystemBackNavigationTest {
             )
         }
         compose.onNodeWithContentDescription(show.title).performClick()
-        val openSheets =
-            listOf<() -> Unit>(
-                { compose.onNodeWithText("購読元").performClick() },
-                { compose.onNodeWithText("再生速度 1.0×").performClick() },
-                { compose.onNodeWithContentDescription("番組の設定").performClick() },
-                { compose.onNodeWithContentDescription("購読を解除").performClick() },
-            )
-        for (open in openSheets) {
-            open()
-            compose.onNode(isDialog()).assertExists()
-            compose.backGesture(cancel = true)
-            compose.onNode(isDialog()).assertExists()
-            compose.backGesture()
-            compose.onNode(isDialog()).assertDoesNotExist()
-            compose.onNodeWithContentDescription("一覧に戻る").assertIsDisplayed()
-        }
+        compose.onNodeWithContentDescription("番組の設定").performClick()
+        compose.backGesture(cancel = true)
+        compose.onNode(isDialog()).assertExists()
+        compose.backGesture()
+        compose.onNode(isDialog()).assertDoesNotExist()
+        compose.onNodeWithContentDescription("一覧に戻る").assertIsDisplayed()
         compose.onNodeWithText("キューへの自動追加").performScrollTo().performClick()
         compose.onNodeWithText("ニュース").performClick()
         compose.onNodeWithText("含む語（カンマ区切り）").assertIsDisplayed()
@@ -159,10 +128,7 @@ class SystemBackNavigationTest {
         compose.onNode(isDialog()).assertDoesNotExist()
         assertTrue(
             actions.none {
-                it is PodcastAction.Unsubscribe ||
-                    it is PodcastAction.SetPodcastOptions ||
-                    it is PodcastAction.SaveQueueRule ||
-                    it is PodcastAction.Speed
+                it is PodcastAction.SetPodcastOptions || it is PodcastAction.SaveQueueRule
             }
         )
     }

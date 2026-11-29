@@ -26,12 +26,6 @@ class PlaybackQueueTest {
     }
     @After fun close(): Unit { store.close(); RuntimeEnvironment.getApplication().deleteDatabase("queues-test.db") }
 
-    @Test fun oneEpisodeCanBelongToMultipleQueuesWithoutDuplicates(): Unit {
-        assertTrue(store.addToQueue("news", first.id)); assertTrue(store.addToQueue("tech", first.id))
-        assertFalse(store.addToQueue("news", first.id))
-        assertEquals(listOf("one"), store.queueEpisodeIds("news")); assertEquals(listOf("one"), store.queueEpisodeIds("tech"))
-    }
-
     @Test fun latePlaybackProgressCannotUndoCompletionOrResurrectQueueEntries(): Unit {
         store.addToQueue("news", first.id)
         store.saveProgress(first.id, ListeningProgress(100, 100, true))
@@ -62,18 +56,6 @@ class PlaybackQueueTest {
         assertEquals(listOf(first.id), store.automaticDownloadIds())
     }
 
-    @Test fun automaticDownloadsAreDeduplicatedAcrossRulesAndPodcastSettings(): Unit {
-        store.setAutoDownload(show.feedUrl, true)
-        store.saveRule(QueueRule("news", show.feedUrl, autoDownload = true), false)
-        store.saveRule(QueueRule("tech", show.feedUrl, autoDownload = true), false)
-        store.saveFeed(PodcastFeed(show, listOf(first.copy(id = "new"))))
-        store.close(); store = PodcastStore(RuntimeEnvironment.getApplication(), "queues-test.db")
-        assertEquals(listOf("new"), store.automaticDownloadIds())
-        assertEquals(listOf("new"), store.queueEpisodeIds("news")); assertEquals(listOf("new"), store.queueEpisodeIds("tech"))
-        store.saveProgress("new", ListeningProgress(completed = true))
-        assertTrue(store.automaticDownloadIds().isEmpty())
-    }
-
     @Test fun includeAllAndAbsentExcludedWordsAreSupported(): Unit {
         assertTrue(QueueRule("tech", show.feedUrl, "ai,python", matchAll = true).matches(first))
         assertFalse(QueueRule("tech", show.feedUrl, "ai,kotlin", matchAll = true).matches(first))
@@ -94,14 +76,6 @@ class PlaybackQueueTest {
         assertEquals(listOf(second.id, first.id), store.queueEpisodeIds("news"))
         store.deleteQueue("news")
         assertTrue(store.rules().isEmpty()); assertEquals(1, store.library().podcasts.size); assertEquals(2, store.library().episodes.size)
-    }
-
-    @Test fun activePlaybackKeepsCurrentAudioButDropsOtherCompletedEpisodes(): Unit {
-        val queue = PlaybackQueue("news", "ニュース", listOf(first.id, second.id))
-        val library = Library(episodes = listOf(first, second), progress = mapOf(first.id to ListeningProgress(completed = true)))
-        assertEquals(listOf(second.id), queuePlaybackIds(queue, second.id, library))
-        assertEquals(listOf(second.id), queuePlaybackIds(queue.copy(episodeIds = emptyList()), second.id, library))
-        assertTrue(queuePlaybackIds(queue.copy(episodeIds = emptyList()), first.id, library).isEmpty())
     }
 
 }

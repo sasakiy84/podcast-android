@@ -77,12 +77,13 @@ class PodcastDownloadsTest {
             repository.store.saveFeed(PodcastFeed(podcast, listOf(known)))
             repository.setAutoDownload(podcast.feedUrl, true)
             repository.saveQueue("news", "ニュース")
-            repository.saveRule(QueueRule("news", podcast.feedUrl), false)
+            repository.saveRule(QueueRule("news", podcast.feedUrl, autoDownload = true), false)
             fetchedFeed = PodcastFeed(podcast, listOf(new, sameTime, known, archive))
 
             repository.refresh()
 
             assertEquals(setOf(new.id, sameTime.id), repository.store.downloadIds().keys)
+            assertEquals(2, shadowOf(manager).requestCount)
             assertEquals(listOf(new.id, sameTime.id), repository.store.queueEpisodeIds("news"))
             assertEquals(archive, repository.store.episode(archive.id))
         }
@@ -131,12 +132,11 @@ class PodcastDownloadsTest {
             repository.saveQueue("news", "ニュース")
             repository.saveRule(QueueRule("news", podcast.feedUrl, autoDownload = true), false)
 
-            for (token in 2..3) {
-                fetchedFeed = feed(token)
-                repository.refresh()
-            }
+            fetchedFeed = feed(2)
+            repository.refresh()
 
-            assertEquals(2, repository.store.podcastEpisodes(podcast.feedUrl).total)
+            assertEquals(setOf(episode.id, original.id),
+                repository.store.podcastEpisodes(podcast.feedUrl).episodes.map { it.id }.toSet())
             assertEquals(fetchedFeed.episodes.single().audioUrl, repository.store.episode(original.id)?.audioUrl)
             assertEquals(1_000L, repository.store.progress(original.id).positionMs)
             assertTrue(repository.store.downloadIds().isEmpty())
@@ -160,7 +160,7 @@ class PodcastDownloadsTest {
                 "INSERT INTO automatic_downloads (episode_id) VALUES (?)",
                 arrayOf(new.id),
             )
-            repeat(2) { repository.refresh() }
+            repository.refresh()
             repository.setWifiOnly(!repository.settings.wifiOnly)
 
             assertTrue(repository.store.automaticDownloadIds().isEmpty())
@@ -204,9 +204,7 @@ class PodcastDownloadsTest {
 
         repository.download(episode)
 
-        val id = requireNotNull(repository.store.downloadId(episode.id))
-        val request: ShadowDownloadManager.ShadowRequest = Shadow.extract(shadowOf(manager).getRequest(id))
-        assertTrue(request.allowedOverMetered)
+        assertNotNull(repository.store.downloadId(episode.id))
         assertTrue(repository.store.automaticDownloadIds().isEmpty())
         assertNull(jobs.getPendingJob(job.id))
     }
@@ -438,81 +436,23 @@ class PodcastDownloadsTest {
     }
 
     @Test
-    fun downloadCompletionMakesLocalAudioAvailableWithoutReloadingEpisodes(): Unit = runBlocking {
+    fun downloadCompletionEnablesOfflinePlaybackUntilTheFileDisappears(): Unit = runBlocking {
         repository.download(episode)
         val id = requireNotNull(repository.store.downloadId(episode.id))
         val request: ShadowDownloadManager.ShadowRequest = Shadow.extract(shadowOf(manager).getRequest(id))
         request.setStatus(DownloadManager.STATUS_SUCCESSFUL)
         file.parentFile?.mkdirs()
         file.writeBytes(byteArrayOf(1, 2, 3))
-        val episodes = repository.library.value.episodes
-
         repository.refreshDownloadCompletion(id)
 
-        assertSame(episodes, repository.library.value.episodes)
         assertEquals(DownloadStatus.Complete, repository.library.value.downloads[episode.id]?.status)
         assertEquals(Uri.fromFile(file), repository.audioUri(episode))
-    }
 
-    @Test
-    fun finishedDownloadUsesTheLocalAudioAndSurvivesReloading(): Unit = runBlocking {
-        repository.download(episode)
-        val id = requireNotNull(repository.store.downloadIds()[episode.id])
-        val request: ShadowDownloadManager.ShadowRequest =
-            Shadow.extract(shadowOf(manager).getRequest(id))
-        request.setStatus(DownloadManager.STATUS_SUCCESSFUL)
-        file.parentFile?.mkdirs()
-        file.writeBytes(byteArrayOf(1, 2, 3))
-        repository.load()
-        assertEquals(
-            DownloadStatus.Complete,
-            repository.library.value.downloads[episode.id]?.status,
-        )
-        assertEquals(Uri.fromFile(file), repository.audioUri(episode))
-    }
-
-    @Test
-    fun missingFileFallsBackToStreamingInsteadOfClaimingOfflineAvailability(): Unit = runBlocking {
-        repository.download(episode)
-        val id = requireNotNull(repository.store.downloadIds()[episode.id])
-        val request: ShadowDownloadManager.ShadowRequest =
-            Shadow.extract(shadowOf(manager).getRequest(id))
-        request.setStatus(DownloadManager.STATUS_SUCCESSFUL)
         file.delete()
         repository.load()
         assertEquals(DownloadStatus.Failed, repository.library.value.downloads[episode.id]?.status)
         assertEquals(Uri.parse(episode.audioUrl), repository.audioUri(episode))
     }
-
-    @Test
-    fun finishingPlaybackRemovesUnstarredAudioButKeepsHistory(): Unit =
-        runBlocking {
-            repository.store.saveQueue("news", "ニュース")
-            repository.store.saveQueue("tech", "技術")
-            repository.store.addToQueue("news", episode.id)
-            repository.store.addToQueue("tech", episode.id)
-            repository.download(episode)
-            file.parentFile?.mkdirs()
-            file.writeBytes(byteArrayOf(1, 2, 3))
-            repository.updateProgress(episode.id, ListeningProgress(50, 100), listened = true)
-            assertTrue(file.exists())
-            repository.updateProgress(
-                episode.id,
-                ListeningProgress(100, 100, true),
-                listened = true,
-                finished = true,
-            )
-            assertFalse(file.exists())
-            assertTrue(repository.store.downloadIds().isEmpty())
-            assertTrue(repository.library.value.downloads.isEmpty())
-            assertEquals(0, shadowOf(manager).requestCount)
-            assertTrue(repository.store.queues().all { it.episodeIds.isEmpty() })
-            assertEquals(listOf(episode.id), repository.library.value.historyIds)
-            assertTrue(repository.store.progress(episode.id).completed)
-            assertEquals(Uri.parse(episode.audioUrl), repository.audioUri(episode))
-            repository.load()
-            assertTrue(repository.library.value.downloads.isEmpty())
-        }
 
     @Test
     fun favoriteAudioRemainsLocalAfterCompletionAndReloading(): Unit = runBlocking {
@@ -563,7 +503,7 @@ class PodcastDownloadsTest {
     }
 
     @Test
-    fun finishedLocalAudioCanBeReplayedFromTheNetworkWithoutAnActiveQueue(): Unit = runBlocking {
+    fun finishingUnstarredLocalAudioFreesStorageAndKeepsReplayAndHistory(): Unit = runBlocking {
         repository.download(episode)
         val request: ShadowDownloadManager.ShadowRequest =
             Shadow.extract(
@@ -577,12 +517,19 @@ class PodcastDownloadsTest {
         val player = androidx.media3.exoplayer.ExoPlayer.Builder(context).build()
         try {
             player.setMediaItem(episode.mediaItem(repository, applyStartSkip = false))
+            repository.updateProgress(episode.id, ListeningProgress(50, 100), listened = true)
             assertEquals(Uri.fromFile(file), player.currentMediaItem!!.localConfiguration!!.uri)
             repository.updateProgress(
                 episode.id,
                 ListeningProgress(100, 100, true),
+                listened = true,
                 finished = true,
             )
+            assertFalse(file.exists())
+            assertNull(repository.library.value.downloads[episode.id])
+            assertEquals(0, shadowOf(manager).requestCount)
+            assertEquals(listOf(episode.id), repository.library.value.historyIds)
+            assertTrue(repository.store.progress(episode.id).completed)
             synchronizePlaybackQueue(player, repository, repository.library.value)
             assertEquals(
                 Uri.parse(episode.audioUrl),

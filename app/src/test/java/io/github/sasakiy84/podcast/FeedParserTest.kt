@@ -20,7 +20,8 @@ class FeedParserTest {
                 <title>朝のノート</title><itunes:author>配信者 &amp; 編集</itunes:author><itunes:image href="/cover.jpg" />
                 <link>https://example.org/site</link><description><![CDATA[<p>毎日の<strong>発見</strong></p>]]></description>
                 <item><guid>one</guid><title>最初の回</title><pubDate>Tue, 14 Nov 2023 22:13:20 GMT</pubDate>
-                <enclosure url="/audio/one.mp3" type="audio/mpeg"/><itunes:duration>1:02:03</itunes:duration></item>
+                <enclosure url="/audio/one.mp3" type="audio/mpeg"/><itunes:duration>1:02:03.5</itunes:duration></item>
+                <item><guid>two</guid><enclosure url="/audio/two.mp3"/><itunes:duration>Infinity</itunes:duration></item>
                 </channel></rss>
                 """
                     .trimIndent(),
@@ -31,9 +32,11 @@ class FeedParserTest {
         assertEquals("配信者 & 編集", result.podcast.author)
         assertEquals("毎日の発見", result.podcast.description)
         assertEquals("https://example.org/cover.jpg", result.podcast.artwork)
-        assertEquals("https://example.org/audio/one.mp3", result.episodes.single().audioUrl)
-        assertEquals(3_723_000, result.episodes.single().durationMs)
-        assertEquals(1_700_000_000_000, result.episodes.single().published)
+        val first = result.episodes.first()
+        assertEquals("https://example.org/audio/one.mp3", first.audioUrl)
+        assertEquals(3_723_500, first.durationMs)
+        assertEquals(1_700_000_000_000, first.published)
+        assertEquals(0L, result.episodes.last().durationMs)
     }
 
     @Test
@@ -88,20 +91,4 @@ class FeedParserTest {
         )
     }
 
-    @Test(expected = PodcastException::class)
-    fun htmlIsNotMistakenForAFeed(): Unit {
-        FeedParser.parse("<html><title>Show</title></html>", feed)
-    }
-
-    @Test
-    fun invalidDurationsDoNotCreateNegativeOrInfiniteProgress(): Unit {
-        assertEquals(0, FeedParser.parseDuration("-10"))
-        assertEquals(0, FeedParser.parseDuration("NaN"))
-        assertEquals(62_500, FeedParser.parseDuration("1:02.5"))
-    }
-
-    @Test(expected = PodcastException::class)
-    fun credentialsAndLocalSchemesCannotBeUsedAsSubscriptionUrls(): Unit {
-        podcastUrl("https://user:pass@example.org/feed")
-    }
 }

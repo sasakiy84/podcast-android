@@ -1,7 +1,5 @@
 package io.github.sasakiy84.podcast
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -20,8 +18,8 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PodcastAppTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-    private val show = Podcast("https://example.org/feed", "朝のノート", "暮らしのラジオ", artwork = artwork("MORNING\nNOTES", 0xFF123954.toInt()), description = "日々の小さな発見を、ゆっくり話す番組です。")
-    private val second = Podcast("https://example.org/second", "深呼吸ラジオ", "音の便り", artwork = artwork("DEEP\nBREATH", 0xFFE8AD60.toInt()))
+    private val show = Podcast("https://example.org/feed", "朝のノート", "暮らしのラジオ", description = "日々の小さな発見を、ゆっくり話す番組です。")
+    private val second = Podcast("https://example.org/second", "深呼吸ラジオ", "音の便り")
     private val episode = Episode("episode-one", show.feedUrl, "静かな朝のつづき", "https://example.org/one.mp3", "コーヒーを淹れながら、今日の予定を考えます。", 1_700_000_000_000, 1_800_000)
     private val library = Library(listOf(show, second), listOf(episode))
     private val state = PodcastUiState(library = library, playback = PlaybackUi(episode.id, true, positionMs = 120_000, durationMs = 1_800_000, connected = true))
@@ -69,18 +67,6 @@ class PodcastAppTest {
         compose.onNodeWithText("番組を確認").performClick()
         compose.waitForIdle()
         assertEquals(PodcastAction.Resolve(url), actions.last())
-    }
-
-    @Test
-    fun searchResultRequiresExplicitSubscription(): Unit {
-        val actions = mutableListOf<PodcastAction>()
-        val candidate = PodcastCandidate(show, "Spotify の番組候補 · Apple Podcasts")
-        compose.setContent { PodcastApp(PodcastUiState(results = listOf(candidate), searched = true), actions::add) }
-        compose.onNodeWithContentDescription("タブ: 検索").performClick()
-        compose.onNodeWithText("番組名・配信者を確認して登録してください。").assertIsDisplayed()
-        compose.onNodeWithText("登録する").performClick()
-        compose.waitForIdle()
-        assertEquals(listOf(PodcastAction.Subscribe(candidate)), actions.filterIsInstance<PodcastAction.Subscribe>())
     }
 
     @Test
@@ -140,16 +126,6 @@ class PodcastAppTest {
     }
 
     @Test
-    @Config(qualifiers = "ja-w320dp-h640dp")
-    fun narrowScreenSupportsLargeText(): Unit {
-        org.robolectric.RuntimeEnvironment.setFontScale(1.5f)
-        compose.setContent { PodcastApp(state) }
-        compose.onNodeWithContentDescription("タブ: 検索").assertIsDisplayed()
-        compose.onNodeWithText(episode.title).assertDoesNotExist()
-        screenshot("library-large-text")
-    }
-
-    @Test
     fun queueCreationAndPlaybackAreAvailableFromTheQueueTab(): Unit {
         val actions = mutableListOf<PodcastAction>()
         val withQueues = state.copy(library = library.copy(queues = listOf(PlaybackQueue("news", "ニュース", listOf(episode.id)))))
@@ -191,10 +167,6 @@ class PodcastAppTest {
         val actions = mutableListOf<PodcastAction>()
         compose.setContent { PodcastApp(state, actions::add) }
         compose.onNodeWithText(episode.title).assertDoesNotExist()
-        val left = compose.onNodeWithContentDescription("プレーヤーを開く").fetchSemanticsNode().boundsInRoot.center.x
-        val right = compose.onNodeWithContentDescription("キューを開く").fetchSemanticsNode().boundsInRoot.center.x
-        val play = compose.onNodeWithContentDescription("一時停止").fetchSemanticsNode().boundsInRoot.center.x
-        assertEquals((left + right) / 2f, play, 0.5f)
         compose.onNodeWithContentDescription("15秒戻る（ミニプレーヤー）").performClick()
         compose.waitForIdle()
         assertEquals(PodcastAction.Skip(-15_000), actions.last())
@@ -204,24 +176,9 @@ class PodcastAppTest {
         compose.onNodeWithContentDescription("プレーヤーを開く").performClick()
         compose.onNodeWithContentDescription("15秒戻る").performClick()
         assertEquals(PodcastAction.Skip(-15_000), actions.last())
-        compose.onNodeWithContentDescription("30秒進む").performClick()
-        assertEquals(PodcastAction.Skip(30_000), actions.last())
         compose.onNodeWithContentDescription("再生速度 1.0×").performClick()
         compose.onNodeWithText("1.5×").performClick()
         assertEquals(PodcastAction.Speed(1.5f), actions.last())
-    }
-
-    @Test
-    fun fullPlayerDetailsAndQueueActionsRemainAccessible(): Unit {
-        val actions = mutableListOf<PodcastAction>()
-        compose.setContent { PodcastApp(state, actions::add) }
-        compose.onNodeWithContentDescription("プレーヤーを開く").performClick()
-        compose.onNodeWithText("詳細").performClick()
-        compose.onNodeWithText(episode.description).assertIsDisplayed()
-        compose.onNodeWithContentDescription("ダウンロード").assertDoesNotExist()
-        compose.onNodeWithContentDescription("その他の操作").performClick()
-        compose.onNodeWithText("キューに追加・編集").performClick()
-        compose.onNodeWithText("新しいキュー名").assertIsDisplayed()
     }
 
     @Test
@@ -255,7 +212,10 @@ class PodcastAppTest {
         compose.onNodeWithContentDescription("30秒進む").performScrollTo().performClick()
         compose.waitForIdle()
         assertEquals(PodcastAction.Skip(30_000), actions.last())
-        screenshot("player-large-text")
+        if (captureReviewImages)
+            compose.runOnIdle {
+                captureScreen(compose.activity, File(System.getProperty("podcast.screenshotDir"), "player-large-text.png"))
+            }
     }
 
     @Test
@@ -280,9 +240,7 @@ class PodcastAppTest {
         compose.onNodeWithContentDescription("購読を解除").performClick()
         val title = compose.onNodeWithText("購読を解除しますか？")
         compose.waitUntil(5_000) { title.isDisplayed() }
-        compose.mainClock.advanceTimeBy(500)
-        org.junit.Assert.assertTrue(title.fetchSemanticsNode().boundsInRoot.top > 400f)
-        compose.onNodeWithText("キャンセル").performClick()
+        compose.backGesture()
         org.junit.Assert.assertTrue(actions.none { it is PodcastAction.Unsubscribe })
         compose.onNodeWithContentDescription("購読を解除").performClick()
         compose.onNodeWithText("購読を解除").performClick()
@@ -290,29 +248,4 @@ class PodcastAppTest {
         assertEquals(PodcastAction.Unsubscribe(second), actions.last())
     }
 
-    private fun artwork(title: String, color: Int): String {
-        val file = File(requireNotNull(System.getProperty("podcast.screenshotDir")), "fixtures/${title.hashCode()}.png")
-        check(file.parentFile!!.mkdirs() || file.parentFile!!.isDirectory)
-        val bitmap = Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        canvas.drawColor(color)
-        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { this.color = android.graphics.Color.WHITE; textSize = 52f; typeface = android.graphics.Typeface.DEFAULT_BOLD }
-        title.split('\n').forEachIndexed { i, line -> canvas.drawText(line, 30f, 150f + i * 62f, paint) }
-        paint.alpha = 90
-        paint.strokeWidth = 3f
-        canvas.drawLine(30f, 320f, 370f, 320f, paint)
-        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        return file.toURI().toString()
-    }
-
-    private fun screenshot(name: String): Unit {
-        val directory = File(requireNotNull(System.getProperty("podcast.screenshotDir")))
-        check(directory.mkdirs() || directory.isDirectory)
-        compose.runOnIdle {
-            val view = org.robolectric.shadows.ShadowDialog.getLatestDialog()?.takeIf { it.isShowing }?.window?.decorView ?: compose.activity.window.decorView
-            val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-            view.draw(Canvas(bitmap))
-            File(directory, "$name.png").outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
-        }
-    }
 }

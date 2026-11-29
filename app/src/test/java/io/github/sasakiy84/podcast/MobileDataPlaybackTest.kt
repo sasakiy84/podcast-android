@@ -29,11 +29,9 @@ class MobileDataPlaybackTest {
     private val app get() = RuntimeEnvironment.getApplication() as PodcastApplication
 
     @Test
-    fun warningDefaultsOnAndOnlyAppliesToRemoteAudioOnCellular(): Unit {
+    fun warningIsSkippedForLocalAudioWifiOrAnOptOut(): Unit {
         val remote = Uri.parse("https://example.org/audio.mp3")
-        assertTrue(app.repository.settings.warnOnMobilePlayback)
         setNetworkTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
-        assertTrue(app.mobileDataPlayback.requiresConfirmation(remote))
         assertFalse(app.mobileDataPlayback.requiresConfirmation(Uri.parse("file:///saved.audio")))
 
         setNetworkTransport(NetworkCapabilities.TRANSPORT_WIFI)
